@@ -26,9 +26,13 @@ body {
 }
 
 .logo {
+  /* Pin width via aspect-ratio rather than `width: auto`. Chrome
+     computes intrinsic SVG width as 0 when there's only a viewBox
+     (no explicit width/height attributes on the <svg>), so without
+     this the lockup collapses and renders nothing visible. */
   display: block;
   height: 16px;
-  width: auto;
+  aspect-ratio: 149.171 / 12;
   color: #111;
 }
 

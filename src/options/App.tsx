@@ -147,6 +147,9 @@ const styles = {
     gap: 12,
     marginBottom: 24,
   } as const,
-  logo: { height: 20, width: "auto", color: "currentColor" } as const,
+  // aspect-ratio (not width: auto) — Chrome collapses SVGs with only a
+  // viewBox to 0 width otherwise. 149.171 / 12 is the lockup's native
+  // ratio.
+  logo: { height: 20, aspectRatio: "149.171 / 12", color: "currentColor" } as const,
   headerMuted: { color: "#888", fontSize: 14 } as const,
 };

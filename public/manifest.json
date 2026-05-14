@@ -8,9 +8,9 @@
     "default_popup": "src/popup/index.html",
     "default_title": "Compress with SOPHON",
     "default_icon": {
-      "16": "icons/icon-dark-16.png",
-      "48": "icons/icon-dark-48.png",
-      "128": "icons/icon-dark-128.png"
+      "16": "icons/icon-light-16.png",
+      "48": "icons/icon-light-48.png",
+      "128": "icons/icon-light-128.png"
     },
     "theme_icons": [
       { "size": 16, "light": "icons/icon-dark-16.png", "dark": "icons/icon-light-16.png" },
