@@ -8,9 +8,11 @@ import browser from "webextension-polyfill";
 const API_KEY = "sophon_api_key";
 const API_BASE_URL = "sophon_api_base_url";
 
-// Default to api.sophon.rs (public_api surface). Override in options for
-// staging / local-dev.
-const DEFAULT_BASE_URL = "https://api.sophon.rs";
+// Default to api.liqhtworks.xyz (the public_api surface deployed on
+// espresso — see api-deploy.yml's SOPHON_ESPRESSO_EDGE_URL). Override
+// in options for staging / local-dev. A future sophon.rs-branded
+// api.* hostname can land here once DNS is wired up.
+const DEFAULT_BASE_URL = "https://api.liqhtworks.xyz";
 
 export async function getApiKey(): Promise<string | null> {
   const stored = await browser.storage.local.get(API_KEY);

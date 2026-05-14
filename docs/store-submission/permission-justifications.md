@@ -32,7 +32,7 @@ A: The user pastes or right-clicks an arbitrary video URL. The fetch target is d
 A: No. The extension makes exactly one `fetch()` per compression — at the URL the user explicitly submitted. We do not read page contents, browsing history, cookies, or form data from any visited site.
 
 **Q: Where do uploaded videos go?**
-A: To `api.sophon.rs`, the SOPHON public API, authenticated with the user's own API key. Storage and processing are governed by SOPHON's terms of service.
+A: To `api.liqhtworks.xyz`, the SOPHON public API, authenticated with the user's own API key. Storage and processing are governed by SOPHON's terms of service.
 
 **Q: Is the extension's behavior limited to user-initiated actions?**
 A: Yes. The extension is dormant until the user clicks the toolbar icon, right-clicks a compatible link / video, or presses the compress button. No background polling, no telemetry, no analytics.

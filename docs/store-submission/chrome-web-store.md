@@ -78,7 +78,7 @@ The extension fetches the user-supplied source video bytes from arbitrary origin
 ### `storage`
 
 ```
-Stores the user's SOPHON API key and a list of their recent compression jobs locally so the popup can display recent activity. No data is sent anywhere except to api.sophon.rs and the user-supplied video URL.
+Stores the user's SOPHON API key and a list of their recent compression jobs locally so the popup can display recent activity. No data is sent anywhere except to api.liqhtworks.xyz and the user-supplied video URL.
 ```
 
 ### `downloads`

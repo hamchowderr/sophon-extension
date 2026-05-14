@@ -111,7 +111,7 @@ https://sophon.rs/extension/privacy
 Paste this into the "Notes for the reviewer" field:
 
 ```
-SOPHON Compress is a video-compression utility. The user pastes a video URL or right-clicks a <video> element, and the extension uploads that file to api.sophon.rs (the SOPHON public API) for HEVC encoding, then downloads the compressed result.
+SOPHON Compress is a video-compression utility. The user pastes a video URL or right-clicks a <video> element, and the extension uploads that file to api.liqhtworks.xyz (the SOPHON public API) for HEVC encoding, then downloads the compressed result.
 
 Test account:
 • Create a free account at sophon.rs, generate an API key in /account/general

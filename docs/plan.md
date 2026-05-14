@@ -29,7 +29,7 @@ background SW (orchestrates)                 ├ POST /v1/jobs           ← pro
 
 ## Auth
 
-Phase 1: **API key paste** in extension options. Stored in `chrome.storage.local` (encrypted at rest on Chrome ≥ 116 / Firefox via OS keychain). All requests use `Authorization: Bearer <key>` against `api.sophon.rs`.
+Phase 1: **API key paste** in extension options. Stored in `chrome.storage.local` (encrypted at rest on Chrome ≥ 116 / Firefox via OS keychain). All requests use `Authorization: Bearer <key>` against `api.liqhtworks.xyz` (the public_api surface; override in options if pointing at staging or local-dev).
 
 Phase 4 (later, polish): OAuth-ish — extension opens `sophon.rs/extension/auth?callback=...`, user signs in to the webapp, server issues a scoped API key + redirects back with it. Removes the manual key-paste step.
 

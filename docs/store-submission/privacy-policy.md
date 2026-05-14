@@ -9,7 +9,7 @@ This policy describes what the SOPHON Compress browser extension does with your 
 **Locally, in your browser** (`chrome.storage.local`):
 
 - The SOPHON API key you paste into the options page
-- An optional API base URL override (defaults to `https://api.sophon.rs`)
+- An optional API base URL override (defaults to `https://api.liqhtworks.xyz`, the SOPHON public API)
 - A timestamp recording your acceptance of the first-run rights disclaimer
 - A list of your most recent compression jobs (up to 20), each containing the job ID, source filename, current stage, and — when complete — the saved-percent figure and a presigned URL pointing at your output in your SOPHON library
 
@@ -22,7 +22,7 @@ Nothing in `chrome.storage.local` ever leaves your device except as part of norm
 - Your API key, used to authenticate the upload and resulting encode job to your SOPHON account
 - No referer, no page context, no browsing history, no other site data
 
-These are sent only to `api.sophon.rs` (or the override you configured), only when you explicitly trigger a compression by clicking the popup button or selecting the right-click menu. They are governed by the SOPHON Terms of Service and Privacy Policy at sophon.rs.
+These are sent only to `api.liqhtworks.xyz` (or the override you configured), only when you explicitly trigger a compression by clicking the popup button or selecting the right-click menu. They are governed by the SOPHON Terms of Service and Privacy Policy at sophon.rs.
 
 **Sent to the source URL's origin**:
 

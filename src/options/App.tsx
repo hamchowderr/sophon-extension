@@ -67,7 +67,7 @@ export function App() {
             style={styles.input}
             required
           />
-          <span style={styles.muted}>Defaults to https://api.sophon.rs. Change only for staging or local dev.</span>
+          <span style={styles.muted}>Defaults to https://api.liqhtworks.xyz. Change only for staging or local dev.</span>
         </label>
         <div style={styles.actions}>
           <button type="submit">Save</button>
