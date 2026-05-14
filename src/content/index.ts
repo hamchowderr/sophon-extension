@@ -1,23 +1,27 @@
-import browser from "webextension-polyfill";
 import type { DiscoveredVideo, ExtensionMessage } from "@/shared/messages";
 
-// Runs on every page (matches: <all_urls>). Job: enumerate <video>
-// elements when the popup asks, and forward their src + dimensions.
+// Runs on every page (matches: <all_urls>).
 //
-// Blob srcs (Media Source Extensions — used by Twitter, IG, YouTube)
-// are flagged: phase-1 fetch() can't read them. Phase 2/3 adapters
-// will catch the underlying manifest URL via webRequest in the SW.
+// Content scripts in MV3 cannot be ES modules — Chrome ignores the
+// `type: "module"` hint on `content_scripts` entries and loads them
+// as classic scripts. Anything that produces an `import` at the top
+// of content.js throws "cannot use import statement outside a module"
+// at parse time. So this file uses `chrome.runtime.*` directly
+// (Firefox exposes `chrome.*` as an alias for content-script compat)
+// and never imports webextension-polyfill — that pattern stays in the
+// background SW + popup/options which DO load as modules.
+//
+// Type-only imports from `@/shared/messages` are erased by the TS
+// compiler and don't make it into the emitted JS, so they're safe.
 
-browser.runtime.onMessage.addListener((msg: unknown) => {
-  return handleMessage(msg as ExtensionMessage);
-});
-
-function handleMessage(msg: ExtensionMessage): unknown {
-  if (msg.type === "discover_videos") {
-    return discoverVideos();
+chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse) => {
+  const m = msg as ExtensionMessage;
+  if (m?.type === "discover_videos") {
+    sendResponse(discoverVideos());
+    return false;
   }
-  return undefined;
-}
+  return false;
+});
 
 function discoverVideos(): DiscoveredVideo[] {
   const videos: DiscoveredVideo[] = [];
