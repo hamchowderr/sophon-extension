@@ -30,11 +30,53 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
 
   await opts.onProgress({ stage: "fetching", percent: 0, filename });
 
+  // Defensive fetch + sniff. Twitter/X and IG often serve their
+  // video CDNs gated on Referer / cookies / signed-URL freshness;
+  // when one of those is wrong the response is a small HTML or JSON
+  // error page that the runner would otherwise blindly upload, and
+  // sophon-api's ffprobe stage 422s with `source_invalid`. Sniff the
+  // first 8 bytes for an ISO-BMFF (`ftyp`) signature and fail fast
+  // with a useful error if the bytes aren't actually video.
   const res = await fetch(opts.sourceUrl);
+  console.info(
+    "[sophon] source fetch",
+    res.status,
+    res.headers.get("content-type"),
+    res.headers.get("content-length"),
+    res.headers.get("content-disposition"),
+  );
   if (!res.ok) {
     throw new Error(`fetch_failed_${res.status}: ${res.statusText}`);
   }
   const blob = await res.blob();
+  console.info("[sophon] source blob", blob.size, blob.type);
+
+  if (blob.size < 1024) {
+    // No real video is < 1KB. The CDN almost certainly returned an
+    // error response disguised as a successful response.
+    const text = await blob.text().catch(() => "(non-text)");
+    throw new Error(
+      `source_too_small (${blob.size}B). First 200 chars: ${text.slice(0, 200)}`,
+    );
+  }
+  const head = new Uint8Array(await blob.slice(0, 32).arrayBuffer());
+  // ISO-BMFF / MP4: bytes [4..8] should be "ftyp". WebM: bytes [0..4]
+  // are 0x1a45dfa3. .mov (QuickTime) shares ftyp. .ts (MPEG-TS): every
+  // 188 bytes a sync byte 0x47 — first byte should be 0x47.
+  const isFtyp =
+    head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70;
+  const isWebm =
+    head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+  const isMpegTs = head[0] === 0x47;
+  if (!isFtyp && !isWebm && !isMpegTs) {
+    const hex = Array.from(head)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join(" ");
+    throw new Error(
+      `source_not_video: got ${blob.size}B of ${blob.type || "unknown"}; first 32 bytes: ${hex}`,
+    );
+  }
+
   const mimeType = blob.type || guessMime(filename);
 
   const session = await client.createUploadSession({
