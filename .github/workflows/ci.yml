@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    name: Build + typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run build:firefox
+      - name: Upload Chrome dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-dist-${{ github.sha }}
+          path: dist
+          retention-days: 7
+      - name: Upload Firefox dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-dist-${{ github.sha }}
+          path: dist-firefox
+          retention-days: 7
