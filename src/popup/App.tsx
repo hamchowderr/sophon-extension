@@ -104,7 +104,7 @@ export function App() {
 
   return (
     <div className="root">
-      <h1>SOPHON</h1>
+      <SophonLogo className="logo" />
       <label htmlFor="url" className="muted">
         Video URL
       </label>
