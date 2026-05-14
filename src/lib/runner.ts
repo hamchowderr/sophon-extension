@@ -3,8 +3,8 @@ import { SophonClient } from "./sophon-client";
 import type { JobProgress, JobStage } from "@/shared/messages";
 
 // Phase-1 orchestration of a single compression run:
-// fetch source bytes → create upload session → chunked PUT →
-// finalize → POST /v1/jobs → poll status → trigger download.
+// fetch source bytes → create upload session → chunked PUT parts →
+// complete → POST /v1/jobs → poll status → trigger download.
 //
 // Runs entirely inside the service worker (or any other extension
 // context that imports it). Every awaited step keeps the SW alive
@@ -48,16 +48,16 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
     const start = i * session.chunk_size;
     const end = Math.min(start + session.chunk_size, blob.size);
     const chunk = blob.slice(start, end);
-    await client.uploadChunk(session.upload_id, i, chunk);
+    await client.uploadPart(session.id, i, chunk);
     const percent = Math.round(((i + 1) / totalChunks) * 100);
     await opts.onProgress({ stage: "uploading", percent, filename });
   }
 
-  await client.finalizeUpload(session.upload_id);
+  await client.completeUpload(session.id);
   await opts.onProgress({ stage: "queued", percent: 0, filename });
 
   const { id: jobId } = await client.createJob({
-    uploadId: session.upload_id,
+    uploadId: session.id,
     profile: "sophon-auto",
   });
 
@@ -67,31 +67,31 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
   while (true) {
     const job = await client.getJob(jobId);
     const stage = mapStatusToStage(job.status);
+    const pipelinePercent = job.progress?.pipeline_percent ?? 0;
     await opts.onProgress({
       stage,
-      percent: job.progress_pct,
+      percent: pipelinePercent,
       jobId,
       filename,
-      outputUrl: job.output.url ?? undefined,
       savedPercent: job.saved_percent ?? undefined,
     });
 
     if (job.status === "completed") {
-      if (!job.output.url) throw new Error("completed_without_output_url");
       await opts.onProgress({
         stage: "downloading",
         percent: 100,
         jobId,
         filename,
-        outputUrl: job.output.url,
         savedPercent: job.saved_percent ?? undefined,
       });
 
-      // chrome.downloads is the same API name on Firefox via the polyfill;
-      // both surface the same Promise shape we need here.
+      // GET /v1/jobs/{id}/output redirects (302) to a short-lived
+      // presigned URL on B2. chrome.downloads follows the redirect,
+      // but the initial request needs our Bearer auth.
       await chrome.downloads.download({
-        url: job.output.url,
+        url: client.outputDownloadUrl(jobId),
         filename: `sophon-${filename}`,
+        headers: [{ name: "Authorization", value: `Bearer ${apiKey}` }],
       });
 
       await opts.onProgress({
@@ -99,14 +99,14 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
         percent: 100,
         jobId,
         filename,
-        outputUrl: job.output.url,
+        outputUrl: client.outputDownloadUrl(jobId),
         savedPercent: job.saved_percent ?? undefined,
       });
       return;
     }
 
     if (job.status === "failed" || job.status === "canceled") {
-      throw new Error(`job_${job.status}: ${job.error?.detail ?? "unknown"}`);
+      throw new Error(`job_${job.status}: ${job.error ?? "unknown"}`);
     }
 
     await sleep(2000);

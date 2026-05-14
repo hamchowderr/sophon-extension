@@ -1,18 +1,33 @@
 import type { Job, SophonApiConfig, UploadSession } from "./types";
 
 // Thin sophon-api client. Phase-1 surface only: create upload session,
-// PUT chunks, create job, poll status. The full SDK lives elsewhere —
-// this is a deliberately tiny wrapper so we don't pay the SDK's bundle
-// cost in every browser-extension install.
+// PUT parts, complete, create job, poll status. Mirrors the contract
+// in api/src/routes/uploads.rs and api/src/routes/jobs.rs.
+//
+// Two endpoints require an Idempotency-Key header (POST /v1/uploads and
+// POST /v1/uploads/{id}/complete) — the extension generates a fresh
+// UUID per call. The keys are random per attempt, so a network-level
+// retry that happens to land twice with the same key gets the cached
+// 2xx response instead of a duplicate side effect.
+
+function uuidv4(): string {
+  // crypto.randomUUID is available in extension SW + popup contexts.
+  // Fall back to a Math-based shim for ancient browsers we never
+  // actually support (Chrome 92+/FF 95+).
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 
 export class SophonClient {
   constructor(private readonly config: SophonApiConfig) {}
 
-  private headers(): HeadersInit {
-    return {
-      Authorization: `Bearer ${this.config.apiKey}`,
-      "Content-Type": "application/json",
-    };
+  private authHeaders(): Record<string, string> {
+    return { Authorization: `Bearer ${this.config.apiKey}` };
   }
 
   async createUploadSession(opts: {
@@ -22,7 +37,11 @@ export class SophonClient {
   }): Promise<UploadSession> {
     const res = await fetch(`${this.config.baseUrl}/v1/uploads`, {
       method: "POST",
-      headers: this.headers(),
+      headers: {
+        ...this.authHeaders(),
+        "Content-Type": "application/json",
+        "Idempotency-Key": uuidv4(),
+      },
       body: JSON.stringify({
         file_name: opts.fileName,
         file_size: opts.fileSize,
@@ -35,40 +54,46 @@ export class SophonClient {
     return (await res.json()) as UploadSession;
   }
 
-  async uploadChunk(uploadId: string, chunkIndex: number, blob: Blob): Promise<void> {
+  async uploadPart(uploadId: string, partNumber: number, blob: Blob): Promise<void> {
+    // partNumber is 0-indexed, matching the API's
+    //   `if part_number >= total_chunks` validation.
     const res = await fetch(
-      `${this.config.baseUrl}/v1/uploads/${uploadId}/chunks/${chunkIndex}`,
+      `${this.config.baseUrl}/v1/uploads/${uploadId}/parts/${partNumber}`,
       {
         method: "PUT",
         headers: {
-          Authorization: `Bearer ${this.config.apiKey}`,
+          ...this.authHeaders(),
           "Content-Type": "application/octet-stream",
         },
         body: blob,
       },
     );
     if (!res.ok) {
-      throw new Error(`uploadChunk(${chunkIndex}) failed: ${res.status} ${await res.text()}`);
+      throw new Error(`uploadPart(${partNumber}) failed: ${res.status} ${await res.text()}`);
     }
   }
 
-  async finalizeUpload(uploadId: string): Promise<void> {
-    const res = await fetch(`${this.config.baseUrl}/v1/uploads/${uploadId}/finalize`, {
+  async completeUpload(uploadId: string): Promise<void> {
+    const res = await fetch(`${this.config.baseUrl}/v1/uploads/${uploadId}/complete`, {
       method: "POST",
-      headers: this.headers(),
+      headers: {
+        ...this.authHeaders(),
+        "Idempotency-Key": uuidv4(),
+      },
     });
     if (!res.ok) {
-      throw new Error(`finalizeUpload failed: ${res.status} ${await res.text()}`);
+      throw new Error(`completeUpload failed: ${res.status} ${await res.text()}`);
     }
   }
 
-  async createJob(opts: {
-    uploadId: string;
-    profile?: string;
-  }): Promise<{ id: string }> {
+  async createJob(opts: { uploadId: string; profile?: string }): Promise<{ id: string }> {
     const res = await fetch(`${this.config.baseUrl}/v1/jobs`, {
       method: "POST",
-      headers: this.headers(),
+      headers: {
+        ...this.authHeaders(),
+        "Content-Type": "application/json",
+        "Idempotency-Key": uuidv4(),
+      },
       body: JSON.stringify({
         source: { type: "upload", upload_id: opts.uploadId },
         profile: opts.profile ?? "sophon-auto",
@@ -82,7 +107,7 @@ export class SophonClient {
 
   async getJob(jobId: string): Promise<Job> {
     const res = await fetch(`${this.config.baseUrl}/v1/jobs/${jobId}`, {
-      headers: this.headers(),
+      headers: this.authHeaders(),
     });
     if (!res.ok) {
       throw new Error(`getJob failed: ${res.status} ${await res.text()}`);
@@ -90,13 +115,14 @@ export class SophonClient {
     return (await res.json()) as Job;
   }
 
-  async listJobs(opts: { limit?: number } = {}): Promise<{ jobs: Job[] }> {
-    const url = new URL(`${this.config.baseUrl}/v1/jobs`);
-    if (opts.limit) url.searchParams.set("limit", String(opts.limit));
-    const res = await fetch(url, { headers: this.headers() });
-    if (!res.ok) {
-      throw new Error(`listJobs failed: ${res.status} ${await res.text()}`);
-    }
-    return (await res.json()) as { jobs: Job[] };
+  /**
+   * URL the browser should hit to download the encoded output. The
+   * server redirects to a short-lived presigned URL — `chrome.downloads`
+   * follows the 302 automatically. Auth header has to ride on the
+   * initial request, which is why we pass it via `chrome.downloads.download`'s
+   * `headers` option in the runner.
+   */
+  outputDownloadUrl(jobId: string): string {
+    return `${this.config.baseUrl}/v1/jobs/${jobId}/output`;
   }
 }
