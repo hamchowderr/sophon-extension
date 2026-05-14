@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import browser from "webextension-polyfill";
 import { getApiKey } from "@/lib/auth";
 import { acceptDisclaimer, isDisclaimerAccepted } from "@/lib/disclaimer";
-import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
+import type {
+  CapturedPageVideo,
+  ExtensionMessage,
+  JobProgress,
+  RecentJob,
+} from "@/shared/messages";
 import { SophonLogo } from "./SophonLogo";
 
 // Popup is short-lived (it gets torn down when the user clicks away).
@@ -19,11 +24,13 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState<JobProgress | null>(null);
   const [recent, setRecent] = useState<RecentJob[]>([]);
+  const [pageVideo, setPageVideo] = useState<CapturedPageVideo | null>(null);
 
   useEffect(() => {
     void getApiKey().then(setApiKeyState);
     void isDisclaimerAccepted().then(setAccepted);
     void refreshRecent();
+    void refreshPageVideo();
 
     const onMessage = (msg: unknown): void => {
       const m = msg as ExtensionMessage;
@@ -49,11 +56,23 @@ export function App() {
     }
   }
 
-  async function onCompress(): Promise<void> {
-    if (!url) return;
+  async function refreshPageVideo(): Promise<void> {
+    try {
+      const resp = (await browser.runtime.sendMessage({
+        type: "get_active_page_video",
+      } satisfies ExtensionMessage)) as CapturedPageVideo | null;
+      setPageVideo(resp);
+    } catch {
+      /* SW may be cold-starting */
+    }
+  }
+
+  async function onCompress(targetUrl?: string): Promise<void> {
+    const u = targetUrl ?? url;
+    if (!u) return;
     setBusy(true);
     setCurrent({ stage: "fetching", percent: 0 });
-    const msg: ExtensionMessage = { type: "compress_url", url };
+    const msg: ExtensionMessage = { type: "compress_url", url: u };
     await browser.runtime.sendMessage(msg);
     // Reply is just { ok: true }; real progress arrives via the
     // runtime.onMessage listener above.
@@ -116,9 +135,24 @@ export function App() {
         onChange={(e) => setUrl(e.target.value)}
         disabled={busy}
       />
-      <button onClick={onCompress} disabled={busy || !url}>
+      <button onClick={() => void onCompress()} disabled={busy || !url}>
         {busy ? stageLabel(current?.stage ?? "fetching") : "Compress with sophon-auto"}
       </button>
+
+      {pageVideo && !busy && (
+        <div className="page-video-hint">
+          <span className="muted small">Video detected on this page:</span>
+          <span className="filename" title={pageVideo.url}>
+            {filenameFromUrl(pageVideo.url)}
+          </span>
+          <button
+            className="link-button"
+            onClick={() => void onCompress(pageVideo.url)}
+          >
+            compress
+          </button>
+        </div>
+      )}
 
       {current && busy && (
         <div className="status">
@@ -176,6 +210,16 @@ export function App() {
       <p className="muted small">Right-click any video or link → "Compress with SOPHON".</p>
     </div>
   );
+}
+
+function filenameFromUrl(u: string): string {
+  try {
+    const parsed = new URL(u);
+    const last = parsed.pathname.split("/").filter(Boolean).pop();
+    return last ? decodeURIComponent(last) : parsed.hostname;
+  } catch {
+    return u;
+  }
 }
 
 function stageLabel(stage: JobProgress["stage"]): string {

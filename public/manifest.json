@@ -38,7 +38,9 @@
     "contextMenus",
     "downloads",
     "activeTab",
-    "scripting"
+    "scripting",
+    "webRequest",
+    "tabs"
   ],
   "host_permissions": ["<all_urls>"],
   "icons": {

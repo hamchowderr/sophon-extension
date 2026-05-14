@@ -3,7 +3,15 @@ import { getApiKey } from "@/lib/auth";
 import { runCompressJob } from "@/lib/runner";
 import { listRecentJobs, upsertRecentJob } from "@/lib/recent-jobs";
 import { isDisclaimerAccepted } from "@/lib/disclaimer";
+import {
+  getCapturedVideoForActiveTab,
+  startPageVideoSnooper,
+} from "@/lib/page-video-snooper";
 import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
+
+// Register the webRequest listener on every SW spin-up. Idempotent —
+// the snooper guards against double-registration.
+startPageVideoSnooper();
 
 // MV3 service worker.
 //
@@ -60,6 +68,9 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
     case "list_recent_jobs":
       return { jobs: await listRecentJobs() };
+
+    case "get_active_page_video":
+      return await getCapturedVideoForActiveTab();
 
     case "redownload_job":
       return await handleRedownload(msg.jobId);

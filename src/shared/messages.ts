@@ -9,9 +9,15 @@ export type ExtensionMessage =
   | { type: "list_recent_jobs" }
   | { type: "redownload_job"; jobId: string }
   | { type: "discover_videos"; tabId: number }
+  | { type: "get_active_page_video" }
   // SW → popup broadcasts. The popup listens via runtime.onMessage and
   // discards anything it doesn't care about.
   | { type: "job_progress"; progress: JobProgress };
+
+export type CapturedPageVideo = {
+  url: string;
+  capturedAt: number;
+};
 
 export type JobStage =
   | "fetching"

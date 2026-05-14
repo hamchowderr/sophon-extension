@@ -177,6 +177,28 @@ a {
   cursor: default;
 }
 
+.page-video-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(128, 128, 128, 0.3);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.page-video-hint .filename {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-video-hint .link-button {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
 .agree {
   display: flex;
   gap: 8px;
