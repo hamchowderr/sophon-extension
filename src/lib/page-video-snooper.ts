@@ -6,13 +6,21 @@ import browser from "webextension-polyfill";
 // site embeds, etc.) — without requiring the user to find and paste
 // the URL by hand.
 //
-// We filter via webRequest.onBeforeRequest at types: ["media"] which
-// is the request type the browser tags <video>/<audio>-element fetches
-// with, plus a file-extension check to skip HLS .ts segment noise.
-// Pure MP4-like URLs only — that pattern hits the bulk of Twitter and
-// IG short-form video URLs even when the player is using HLS, because
-// modern HLS players still fall back to direct-MP4 variants for
-// progressive playback.
+// Filter strategy:
+//   - URL extension allowlist (.mp4 / .m4v / .webm / .mov) does the
+//     real work of discriminating video traffic from everything else.
+//     HLS .ts/.m4s segments are deliberately excluded.
+//   - types: ["media", "xmlhttprequest"] — covers two ways players
+//     fetch the bytes:
+//       * "media": native <video src="https://.../foo.mp4"> loads
+//       * "xmlhttprequest": MSE-based players (the modern norm —
+//         Twitter/X, IG, YouTube-style) that fetch() into a
+//         MediaSource. Their video element has a blob: src that
+//         we can't read; the underlying fetch IS visible via
+//         webRequest with type "xmlhttprequest".
+//     Twitter/X falls into the second bucket — the previous filter
+//     of `["media"]` missed every tweet video. Both types are
+//     observe-only, no perf impact beyond the per-request URL test.
 //
 // HLS-only sources (.m3u8 master + .m4s segments, mostly the long-form
 // Twitter videos over ~2min) need a different capture path + ffmpeg
@@ -25,9 +33,6 @@ type CapturedVideo = {
 
 const captures = new Map<number, CapturedVideo>();
 
-// File-extension allowlist — covers the formats sophon-api will probe
-// and accept. Extends easily; the runner's fetch() doesn't care what
-// the URL ends in, this is only here to skip HLS-segment chatter.
 const VIDEO_EXT_RE = /\.(mp4|m4v|webm|mov)(\?|$)/i;
 
 let started = false;
@@ -42,8 +47,17 @@ export function startPageVideoSnooper(): void {
       if (details.tabId < 0) return; // -1 = system request, not a tab
       if (!VIDEO_EXT_RE.test(details.url)) return;
       captures.set(details.tabId, { url: details.url, capturedAt: Date.now() });
+      // SW devtools console — uncomment-free diagnostic so the user can
+      // verify capture is firing. Filter the SW console by "[sophon]"
+      // to see only ours.
+      console.info(
+        "[sophon] captured page video",
+        details.tabId,
+        details.type,
+        details.url,
+      );
     },
-    { urls: ["<all_urls>"], types: ["media"] },
+    { urls: ["<all_urls>"], types: ["media", "xmlhttprequest"] },
   );
 
   // Evict on tab close + on full navigation. We deliberately don't
