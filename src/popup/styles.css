@@ -150,3 +150,16 @@ a {
   color: inherit;
   text-decoration: underline;
 }
+
+.agree {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.agree input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}

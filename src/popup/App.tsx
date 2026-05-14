@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import browser from "webextension-polyfill";
 import { getApiKey } from "@/lib/auth";
+import { acceptDisclaimer, isDisclaimerAccepted } from "@/lib/disclaimer";
 import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
 
 // Popup is short-lived (it gets torn down when the user clicks away).
@@ -11,6 +12,8 @@ import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages
 
 export function App() {
   const [apiKey, setApiKeyState] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState<boolean | null>(null);
+  const [agreeChecked, setAgreeChecked] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState<JobProgress | null>(null);
@@ -18,6 +21,7 @@ export function App() {
 
   useEffect(() => {
     void getApiKey().then(setApiKeyState);
+    void isDisclaimerAccepted().then(setAccepted);
     void refreshRecent();
 
     const onMessage = (msg: unknown): void => {
@@ -60,6 +64,39 @@ export function App() {
         <h1>SOPHON</h1>
         <p className="muted">No API key set.</p>
         <button onClick={() => browser.runtime.openOptionsPage()}>Open settings</button>
+      </div>
+    );
+  }
+
+  if (accepted === false) {
+    return (
+      <div className="root">
+        <h1>SOPHON</h1>
+        <p className="small">
+          Before you can compress any video, please confirm you own this content or have the right to
+          process it.
+        </p>
+        <p className="muted small">
+          SOPHON uploads the source bytes to our encoder and stores the encoded output in your account.
+          You are responsible for ensuring you have permission to use any third-party material.
+        </p>
+        <label className="agree">
+          <input
+            type="checkbox"
+            checked={agreeChecked}
+            onChange={(e) => setAgreeChecked(e.target.checked)}
+          />
+          I have the right to compress content I submit through this extension.
+        </label>
+        <button
+          disabled={!agreeChecked}
+          onClick={async () => {
+            await acceptDisclaimer();
+            setAccepted(true);
+          }}
+        >
+          Accept and continue
+        </button>
       </div>
     );
   }

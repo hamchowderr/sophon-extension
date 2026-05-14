@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { clearApiKey, getApiKey, getBaseUrl, setApiKey, setBaseUrl } from "@/lib/auth";
+import { acceptDisclaimer, clearDisclaimer, isDisclaimerAccepted } from "@/lib/disclaimer";
 
-// Options page. API key + base URL (for staging / local-dev pointing).
+// Options page. API key + base URL + first-run disclaimer state.
 // Both fields persist to chrome.storage.local on save.
 
 export function App() {
@@ -9,12 +10,14 @@ export function App() {
   const [baseUrl, setBaseUrlInput] = useState("");
   const [saved, setSaved] = useState(false);
   const [hasKey, setHasKey] = useState(false);
+  const [accepted, setAccepted] = useState(false);
 
   useEffect(() => {
     void (async () => {
-      const [k, b] = await Promise.all([getApiKey(), getBaseUrl()]);
+      const [k, b, a] = await Promise.all([getApiKey(), getBaseUrl(), isDisclaimerAccepted()]);
       setHasKey(k !== null);
       setBaseUrlInput(b);
+      setAccepted(a);
     })();
   }, []);
 
@@ -76,6 +79,40 @@ export function App() {
           {saved && <span style={{ color: "#080" }}>Saved.</span>}
         </div>
       </form>
+
+      <hr style={styles.hr} />
+      <h2 style={styles.h2}>Terms</h2>
+      <p style={styles.muted}>
+        By using this extension you confirm you own or have the right to process any content you
+        submit. SOPHON uploads source bytes to our encoder and stores the encoded output in your
+        account. You are responsible for compliance with the source site's terms of service.
+      </p>
+      <div style={styles.actions}>
+        {accepted ? (
+          <>
+            <span style={{ color: "#080" }}>Accepted.</span>
+            <button
+              type="button"
+              onClick={async () => {
+                await clearDisclaimer();
+                setAccepted(false);
+              }}
+            >
+              Revoke
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={async () => {
+              await acceptDisclaimer();
+              setAccepted(true);
+            }}
+          >
+            I accept the terms
+          </button>
+        )}
+      </div>
     </main>
   );
 }
@@ -96,6 +133,8 @@ const styles = {
     borderRadius: 4,
     fontSize: 14,
   } as const,
-  muted: { color: "#888", fontSize: 12 } as const,
+  muted: { color: "#888", fontSize: 12, lineHeight: 1.5 } as const,
   actions: { display: "flex", gap: 12, alignItems: "center" } as const,
+  hr: { margin: "32px 0 16px", border: "none", borderTop: "1px solid #ddd" } as const,
+  h2: { margin: "0 0 8px", fontSize: 16 } as const,
 };

@@ -1,6 +1,7 @@
 import browser from "webextension-polyfill";
 import { runCompressJob } from "@/lib/runner";
 import { listRecentJobs, upsertRecentJob } from "@/lib/recent-jobs";
+import { isDisclaimerAccepted } from "@/lib/disclaimer";
 import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
 
 // MV3 service worker.
@@ -75,6 +76,23 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 }
 
 async function handleCompressRequest(req: { url: string; filename?: string }): Promise<void> {
+  // Gate every entry point (popup button + context-menu click) on the
+  // first-run rights disclaimer. Popup handles its own inline accept
+  // UI before sending the message in the first place; this branch only
+  // fires when the user hits the context menu without having opened
+  // the popup yet.
+  if (!(await isDisclaimerAccepted())) {
+    await browser.runtime.openOptionsPage();
+    const progress: JobProgress = {
+      stage: "failed",
+      percent: 0,
+      filename: req.filename,
+      errorDetail: "Open SOPHON settings and accept the terms first.",
+    };
+    await broadcastProgress(progress);
+    return;
+  }
+
   try {
     await runCompressJob({
       sourceUrl: req.url,

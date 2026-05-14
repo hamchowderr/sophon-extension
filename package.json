@@ -9,7 +9,8 @@
     "build:firefox": "TARGET=firefox vite build --outDir dist-firefox",
     "typecheck": "tsc --noEmit",
     "lint": "eslint 'src/**/*.{ts,tsx}'",
-    "package": "cd dist && zip -r ../sophon-extension-chrome.zip . && cd ../dist-firefox && zip -r ../sophon-extension-firefox.zip ."
+    "package": "cd dist && zip -r ../sophon-extension-chrome.zip . && cd ../dist-firefox && zip -r ../sophon-extension-firefox.zip .",
+    "package:source": "zip -r sophon-extension-source.zip src public package.json bun.lock vite.config.ts tsconfig.json README.md LICENSE -x '*.DS_Store'"
   },
   "dependencies": {
     "react": "^18.3.1",
