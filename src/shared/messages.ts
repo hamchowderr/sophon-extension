@@ -6,16 +6,38 @@
 export type ExtensionMessage =
   | { type: "compress_url"; url: string; filename?: string }
   | { type: "compress_video_element"; tabId: number; src: string; filename?: string }
-  | { type: "get_job_status"; jobId: string }
   | { type: "list_recent_jobs" }
-  | { type: "set_api_key"; apiKey: string }
-  | { type: "get_api_key" }
-  | { type: "discover_videos"; tabId: number };
+  | { type: "discover_videos"; tabId: number }
+  // SW → popup broadcasts. The popup listens via runtime.onMessage and
+  // discards anything it doesn't care about.
+  | { type: "job_progress"; progress: JobProgress };
 
-export type JobSnapshot = {
+export type JobStage =
+  | "fetching"
+  | "uploading"
+  | "queued"
+  | "encoding"
+  | "muxing"
+  | "finalizing"
+  | "downloading"
+  | "completed"
+  | "failed";
+
+export type JobProgress = {
+  stage: JobStage;
+  percent: number;
+  jobId?: string;
+  filename?: string;
+  outputUrl?: string;
+  savedPercent?: number;
+  errorDetail?: string;
+};
+
+export type RecentJob = {
   id: string;
-  status: "queued" | "encoding" | "muxing" | "uploading_output" | "completed" | "failed" | "canceled";
-  progressPct: number;
+  filename: string;
+  startedAt: number;
+  stage: JobStage;
   outputUrl?: string;
   savedPercent?: number;
   errorDetail?: string;

@@ -1,11 +1,21 @@
 import browser from "webextension-polyfill";
-import type { ExtensionMessage } from "@/shared/messages";
+import { runCompressJob } from "@/lib/runner";
+import { listRecentJobs, upsertRecentJob } from "@/lib/recent-jobs";
+import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
 
-// MV3 service worker. Gets killed after ~30s idle. Anything stateful
-// must come from chrome.storage or be re-derived; anything long-running
-// (uploads, polling) needs an alarm or a tab-bound context to stay
-// alive. The current scaffold is stateless — phase 1 will wire those
-// concerns in.
+// MV3 service worker.
+//
+// Lifecycle notes:
+//   - Chrome kills idle SWs after ~30s. While runCompressJob is
+//     awaiting fetch/upload/poll calls, the SW counts as "active"
+//     and is not killed. A serial await chain comfortably outlasts
+//     normal-sized uploads + encodes.
+//   - For very large files (multi-GB) or slow networks, an offscreen
+//     document via chrome.offscreen.createDocument() would provide
+//     a stronger keepalive guarantee. Phase 1 ships without it; we
+//     can add it if real-world telemetry shows premature SW kills.
+//   - Recent jobs are persisted to chrome.storage.local so the
+//     popup can show history even after the SW recycles.
 
 const MENU_ID_LINK = "sophon-compress-link";
 const MENU_ID_VIDEO = "sophon-compress-video";
@@ -24,50 +34,93 @@ browser.runtime.onInstalled.addListener(async () => {
   });
 });
 
-browser.contextMenus.onClicked.addListener(async (info, tab) => {
+browser.contextMenus.onClicked.addListener(async (info) => {
   if (info.menuItemId === MENU_ID_LINK && info.linkUrl) {
-    await handleCompressRequest({ url: info.linkUrl, tabId: tab?.id });
+    void handleCompressRequest({ url: info.linkUrl });
   } else if (info.menuItemId === MENU_ID_VIDEO && info.srcUrl) {
-    await handleCompressRequest({ url: info.srcUrl, tabId: tab?.id });
+    void handleCompressRequest({ url: info.srcUrl });
   }
 });
 
 browser.runtime.onMessage.addListener((msg: unknown) => {
-  // Avoid `async (msg, sender, sendResponse)` — Chrome's MV3 quirk:
-  // returning a promise keeps the message channel open, but
-  // returning `true` after wiring `sendResponse` is brittle.
-  // Express the handler as a promise the polyfill resolves cleanly.
   return handleMessage(msg as ExtensionMessage);
 });
 
 async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
   switch (msg.type) {
     case "compress_url":
-      await handleCompressRequest({ url: msg.url });
+      void handleCompressRequest({ url: msg.url, filename: msg.filename });
       return { ok: true };
 
     case "compress_video_element":
-      await handleCompressRequest({ url: msg.src, tabId: msg.tabId });
+      void handleCompressRequest({ url: msg.src, filename: msg.filename });
       return { ok: true };
 
-    case "get_api_key":
-    case "set_api_key":
-    case "get_job_status":
     case "list_recent_jobs":
+      return { jobs: await listRecentJobs() };
+
     case "discover_videos":
-      // TODO(phase-1): implement against SophonClient + content script bridge.
-      return { ok: false, error: "not_implemented" };
+      // Forwarded to the content script — discovery runs in-page.
+      try {
+        return await browser.tabs.sendMessage(msg.tabId, msg);
+      } catch {
+        return [];
+      }
+
+    case "job_progress":
+      // Broadcasts from the SW to itself end up here when the popup
+      // is the originator; treat as no-op.
+      return undefined;
   }
 }
 
-async function handleCompressRequest(req: { url: string; tabId?: number }): Promise<void> {
-  // TODO(phase-1):
-  //   1. Resolve URL → bytes (extension-side fetch).
-  //   2. Create upload session via SophonClient.
-  //   3. PUT chunks with progress events back to the popup.
-  //   4. Create job, profile=sophon-auto.
-  //   5. Poll status, on completed → chrome.downloads.download().
-  //
-  // For the scaffold we just log so the menu hook is verifiable.
-  console.info("[sophon] compress requested", req);
+async function handleCompressRequest(req: { url: string; filename?: string }): Promise<void> {
+  try {
+    await runCompressJob({
+      sourceUrl: req.url,
+      filename: req.filename,
+      onProgress: async (progress) => {
+        await broadcastProgress(progress);
+        await persistProgress(progress);
+      },
+    });
+  } catch (err) {
+    const errorDetail = (err as Error).message ?? "unknown_error";
+    console.error("[sophon] compress failed", errorDetail);
+    const progress: JobProgress = {
+      stage: "failed",
+      percent: 0,
+      filename: req.filename,
+      errorDetail,
+    };
+    await broadcastProgress(progress);
+    await persistProgress(progress);
+  }
+}
+
+async function broadcastProgress(progress: JobProgress): Promise<void> {
+  // No-throw broadcast — `sendMessage` rejects when no receiver is
+  // listening (popup closed). That's expected.
+  try {
+    await browser.runtime.sendMessage({ type: "job_progress", progress });
+  } catch {
+    /* no listener */
+  }
+}
+
+async function persistProgress(progress: JobProgress): Promise<void> {
+  // Only persist once we have a jobId — pre-job-creation stages
+  // (fetching / uploading / queued-without-id) are transient and
+  // there's nothing meaningful to display in history yet.
+  if (!progress.jobId) return;
+  const entry: RecentJob = {
+    id: progress.jobId,
+    filename: progress.filename ?? "video",
+    startedAt: Date.now(),
+    stage: progress.stage,
+    outputUrl: progress.outputUrl,
+    savedPercent: progress.savedPercent,
+    errorDetail: progress.errorDetail,
+  };
+  await upsertRecentJob(entry);
 }

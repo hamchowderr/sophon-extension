@@ -15,7 +15,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "types": ["chrome", "webextension-polyfill"],
+    "types": ["chrome", "webextension-polyfill", "node"],
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"]

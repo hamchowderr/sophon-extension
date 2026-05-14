@@ -1,36 +1,57 @@
 import { useEffect, useState } from "react";
 import browser from "webextension-polyfill";
 import { getApiKey } from "@/lib/auth";
-import type { ExtensionMessage } from "@/shared/messages";
+import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
 
-// Phase-1 popup shell. URL paste + compress button. Renders an
-// API-key-missing nag with a link to options when the user hasn't set
-// one yet. Recent-jobs panel is a stub — wire up once the SW + client
-// land in phase 1.
+// Popup is short-lived (it gets torn down when the user clicks away).
+// In-flight progress is broadcast from the SW via runtime.onMessage
+// while we're open; once we close + reopen, we fall back to whatever
+// the SW already persisted into chrome.storage.local via
+// upsertRecentJob().
 
 export function App() {
   const [apiKey, setApiKeyState] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [current, setCurrent] = useState<JobProgress | null>(null);
+  const [recent, setRecent] = useState<RecentJob[]>([]);
 
   useEffect(() => {
     void getApiKey().then(setApiKeyState);
+    void refreshRecent();
+
+    const onMessage = (msg: unknown): void => {
+      const m = msg as ExtensionMessage;
+      if (m?.type !== "job_progress") return;
+      setCurrent(m.progress);
+      if (m.progress.stage === "completed" || m.progress.stage === "failed") {
+        setBusy(false);
+        void refreshRecent();
+      }
+    };
+    browser.runtime.onMessage.addListener(onMessage);
+    return () => browser.runtime.onMessage.removeListener(onMessage);
   }, []);
+
+  async function refreshRecent(): Promise<void> {
+    try {
+      const resp = (await browser.runtime.sendMessage({
+        type: "list_recent_jobs",
+      } satisfies ExtensionMessage)) as { jobs: RecentJob[] };
+      setRecent(resp.jobs ?? []);
+    } catch {
+      /* SW may be cold-starting */
+    }
+  }
 
   async function onCompress(): Promise<void> {
     if (!url) return;
     setBusy(true);
-    setMessage(null);
-    try {
-      const msg: ExtensionMessage = { type: "compress_url", url };
-      const resp = await browser.runtime.sendMessage(msg);
-      setMessage(`request sent: ${JSON.stringify(resp)}`);
-    } catch (err) {
-      setMessage(`error: ${(err as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
+    setCurrent({ stage: "fetching", percent: 0 });
+    const msg: ExtensionMessage = { type: "compress_url", url };
+    await browser.runtime.sendMessage(msg);
+    // Reply is just { ok: true }; real progress arrives via the
+    // runtime.onMessage listener above.
   }
 
   if (apiKey === null) {
@@ -58,11 +79,74 @@ export function App() {
         disabled={busy}
       />
       <button onClick={onCompress} disabled={busy || !url}>
-        {busy ? "Sending…" : "Compress with sophon-auto"}
+        {busy ? stageLabel(current?.stage ?? "fetching") : "Compress with sophon-auto"}
       </button>
-      {message && <p className="status">{message}</p>}
+
+      {current && busy && (
+        <div className="status">
+          <div className="status-line">
+            <span>{stageLabel(current.stage)}</span>
+            <span className="muted">{current.percent}%</span>
+          </div>
+          <div className="bar">
+            <div className="bar-fill" style={{ width: `${current.percent}%` }} />
+          </div>
+        </div>
+      )}
+
+      {current?.stage === "failed" && (
+        <p className="status error">{current.errorDetail ?? "Failed"}</p>
+      )}
+
+      {recent.length > 0 && (
+        <>
+          <hr />
+          <h2 className="muted small">Recent</h2>
+          <ul className="recent">
+            {recent.slice(0, 5).map((j) => (
+              <li key={j.id}>
+                <span className="filename">{j.filename}</span>
+                <span className="muted small">
+                  {j.stage === "completed" && j.savedPercent != null
+                    ? `−${j.savedPercent.toFixed(0)}%`
+                    : stageLabel(j.stage)}
+                </span>
+                {j.outputUrl && (
+                  <a href={j.outputUrl} target="_blank" rel="noreferrer">
+                    open
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       <hr />
-      <p className="muted small">Right-click any video or link on a page → "Compress with SOPHON".</p>
+      <p className="muted small">Right-click any video or link → "Compress with SOPHON".</p>
     </div>
   );
+}
+
+function stageLabel(stage: JobProgress["stage"]): string {
+  switch (stage) {
+    case "fetching":
+      return "Fetching source…";
+    case "uploading":
+      return "Uploading…";
+    case "queued":
+      return "Queued";
+    case "encoding":
+      return "Encoding…";
+    case "muxing":
+      return "Wrapping container…";
+    case "finalizing":
+      return "Finalizing…";
+    case "downloading":
+      return "Downloading…";
+    case "completed":
+      return "Completed";
+    case "failed":
+      return "Failed";
+  }
 }
