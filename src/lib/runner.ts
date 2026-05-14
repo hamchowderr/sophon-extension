@@ -27,8 +27,15 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
   const baseUrl = await getBaseUrl();
   const client = new SophonClient({ baseUrl, apiKey });
 
-  const filename = opts.filename ?? deriveFilenameFromUrl(opts.sourceUrl) ?? "video.mp4";
+  const sourceFilename = opts.filename ?? deriveFilenameFromUrl(opts.sourceUrl) ?? "video.mp4";
   const isHls = /\.m3u8(\?|$)/i.test(opts.sourceUrl);
+  // The encoded artifact is always an MP4 (sophon-auto's output
+  // container today). Use that for everything user-facing — the popup
+  // recent-jobs label, the auto-download filename, the redownload
+  // filename. Storing `CyeVyCigVRba550s.m3u8` from an HLS source
+  // would make the download fail silently because Chrome routes .m3u8
+  // downloads to its playlist handler, not the disk.
+  const filename = ensureMp4Extension(sourceFilename);
 
   await opts.onProgress({ stage: "fetching", percent: 0, filename });
 
@@ -186,6 +193,14 @@ function mapStatusToStage(s: string): JobStage {
     default:
       return "failed";
   }
+}
+
+function ensureMp4Extension(name: string): string {
+  // Strip the existing extension if any, then append .mp4. Works for
+  // .m3u8 (HLS), .mov / .webm / .mkv (containers we re-mux), and
+  // already-.mp4 names (idempotent — we just rewrite the same suffix).
+  const stem = name.replace(/\.[^./]+$/, "");
+  return `${stem}.mp4`;
 }
 
 function deriveFilenameFromUrl(url: string): string | undefined {
