@@ -7,6 +7,7 @@ export type ExtensionMessage =
   | { type: "compress_url"; url: string; filename?: string }
   | { type: "compress_video_element"; tabId: number; src: string; filename?: string }
   | { type: "list_recent_jobs" }
+  | { type: "redownload_job"; jobId: string }
   | { type: "discover_videos"; tabId: number }
   // SW → popup broadcasts. The popup listens via runtime.onMessage and
   // discards anything it doesn't care about.

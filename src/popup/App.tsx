@@ -149,18 +149,21 @@ export function App() {
                     : stageLabel(j.stage)}
                 </span>
                 {j.stage === "completed" && (
-                  // Link to the webapp library, not the raw API output
-                  // endpoint — the API requires a Bearer header that a
-                  // plain anchor click can't supply (browsers don't let
-                  // you set request headers on navigation). The webapp
-                  // authenticates via the user's existing cookies.
-                  <a
-                    href="https://sophon.rs/account/encodes"
-                    target="_blank"
-                    rel="noreferrer"
+                  // Trigger chrome.downloads.download via the SW so the
+                  // Authorization header rides on the API request. A
+                  // plain anchor click would 401 — browser navigation
+                  // can't set request headers.
+                  <button
+                    className="link-button"
+                    onClick={() =>
+                      void browser.runtime.sendMessage({
+                        type: "redownload_job",
+                        jobId: j.id,
+                      } satisfies ExtensionMessage)
+                    }
                   >
-                    library
-                  </a>
+                    download
+                  </button>
                 )}
               </li>
             ))}

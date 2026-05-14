@@ -1,4 +1,5 @@
 import browser from "webextension-polyfill";
+import { getApiKey } from "@/lib/auth";
 import { runCompressJob } from "@/lib/runner";
 import { listRecentJobs, upsertRecentJob } from "@/lib/recent-jobs";
 import { isDisclaimerAccepted } from "@/lib/disclaimer";
@@ -59,6 +60,9 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
 
     case "list_recent_jobs":
       return { jobs: await listRecentJobs() };
+
+    case "redownload_job":
+      return await handleRedownload(msg.jobId);
 
     case "discover_videos":
       // Forwarded to the content script — discovery runs in-page.
@@ -123,6 +127,30 @@ async function broadcastProgress(progress: JobProgress): Promise<void> {
     await browser.runtime.sendMessage({ type: "job_progress", progress });
   } catch {
     /* no listener */
+  }
+}
+
+async function handleRedownload(jobId: string): Promise<{ ok: boolean; error?: string }> {
+  // Same trick the runner uses on initial completion: chrome.downloads
+  // gets called with the API output URL and the Authorization header
+  // set via its `headers` option. The download API follows the 302 to
+  // B2 and writes to disk. We deliberately do NOT expose the presigned
+  // B2 URL to the popup or to chrome.storage — keeping the auth-needing
+  // path on the SW side is what makes outputs un-shareable as plain URLs.
+  try {
+    const apiKey = await getApiKey();
+    if (!apiKey) return { ok: false, error: "no_api_key" };
+    const jobs = await listRecentJobs();
+    const job = jobs.find((j) => j.id === jobId);
+    if (!job?.outputUrl) return { ok: false, error: "no_output_url" };
+    await chrome.downloads.download({
+      url: job.outputUrl,
+      filename: `sophon-${job.filename}`,
+      headers: [{ name: "Authorization", value: `Bearer ${apiKey}` }],
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
   }
 }
 
