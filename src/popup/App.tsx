@@ -148,9 +148,18 @@ export function App() {
                     ? `−${j.savedPercent.toFixed(0)}%`
                     : stageLabel(j.stage)}
                 </span>
-                {j.outputUrl && (
-                  <a href={j.outputUrl} target="_blank" rel="noreferrer">
-                    open
+                {j.stage === "completed" && (
+                  // Link to the webapp library, not the raw API output
+                  // endpoint — the API requires a Bearer header that a
+                  // plain anchor click can't supply (browsers don't let
+                  // you set request headers on navigation). The webapp
+                  // authenticates via the user's existing cookies.
+                  <a
+                    href="https://sophon.rs/account/encodes"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    library
                   </a>
                 )}
               </li>
