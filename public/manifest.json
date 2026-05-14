@@ -6,7 +6,17 @@
   "description": "Compress any video URL or on-page video via sophon-auto.",
   "action": {
     "default_popup": "src/popup/index.html",
-    "default_title": "Compress with SOPHON"
+    "default_title": "Compress with SOPHON",
+    "default_icon": {
+      "16": "icons/icon-dark-16.png",
+      "48": "icons/icon-dark-48.png",
+      "128": "icons/icon-dark-128.png"
+    },
+    "theme_icons": [
+      { "size": 16, "light": "icons/icon-dark-16.png", "dark": "icons/icon-light-16.png" },
+      { "size": 48, "light": "icons/icon-dark-48.png", "dark": "icons/icon-light-48.png" },
+      { "size": 128, "light": "icons/icon-dark-128.png", "dark": "icons/icon-light-128.png" }
+    ]
   },
   "options_ui": {
     "page": "src/options/index.html",
@@ -32,8 +42,8 @@
   ],
   "host_permissions": ["<all_urls>"],
   "icons": {
-    "16": "icons/icon-16.png",
-    "48": "icons/icon-48.png",
-    "128": "icons/icon-128.png"
+    "16": "icons/icon-dark-16.png",
+    "48": "icons/icon-dark-48.png",
+    "128": "icons/icon-dark-128.png"
   }
 }

@@ -3,6 +3,7 @@ import browser from "webextension-polyfill";
 import { getApiKey } from "@/lib/auth";
 import { acceptDisclaimer, isDisclaimerAccepted } from "@/lib/disclaimer";
 import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
+import { SophonLogo } from "./SophonLogo";
 
 // Popup is short-lived (it gets torn down when the user clicks away).
 // In-flight progress is broadcast from the SW via runtime.onMessage
@@ -61,7 +62,7 @@ export function App() {
   if (apiKey === null) {
     return (
       <div className="root">
-        <h1>SOPHON</h1>
+        <SophonLogo className="logo" />
         <p className="muted">No API key set.</p>
         <button onClick={() => browser.runtime.openOptionsPage()}>Open settings</button>
       </div>
@@ -71,7 +72,7 @@ export function App() {
   if (accepted === false) {
     return (
       <div className="root">
-        <h1>SOPHON</h1>
+        <SophonLogo className="logo" />
         <p className="small">
           Before you can compress any video, please confirm you own this content or have the right to
           process it.

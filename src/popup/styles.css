@@ -25,10 +25,17 @@ body {
   gap: 12px;
 }
 
-h1 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: 0.04em;
+.logo {
+  display: block;
+  height: 16px;
+  width: auto;
+  color: #111;
+}
+
+@media (prefers-color-scheme: dark) {
+  .logo {
+    color: #f0f0f0;
+  }
 }
 
 h2 {

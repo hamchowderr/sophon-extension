@@ -42,13 +42,21 @@ export default defineConfig({
 
         try {
           mkdirSync(resolve(outDir, "icons"), { recursive: true });
+          // theme_icons in the manifest references two variants per
+          // size — `dark` (the brand mark in #211a14, shown by Chrome
+          // on light themes) and `light` (the white variant, shown on
+          // dark themes). Both have to land in dist/icons.
           for (const size of [16, 48, 128]) {
-            try {
-              copyFileSync(`public/icons/icon-${size}.png`, resolve(outDir, `icons/icon-${size}.png`));
-            } catch {
-              // Icons are placeholders today; missing files are non-fatal during
-              // scaffold bring-up. Drop the real PNGs into public/icons before
-              // submitting to either store.
+            for (const variant of ["dark", "light"]) {
+              const file = `icon-${variant}-${size}.png`;
+              try {
+                copyFileSync(`public/icons/${file}`, resolve(outDir, `icons/${file}`));
+              } catch {
+                // Missing variants are non-fatal during dev; the manifest
+                // will reference a file that doesn't exist and Chrome
+                // will fall back to a default. Drop the real PNGs into
+                // public/icons before submitting.
+              }
             }
           }
         } catch {

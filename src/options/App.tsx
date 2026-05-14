@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { clearApiKey, getApiKey, getBaseUrl, setApiKey, setBaseUrl } from "@/lib/auth";
 import { acceptDisclaimer, clearDisclaimer, isDisclaimerAccepted } from "@/lib/disclaimer";
+import { SophonLogo } from "@/popup/SophonLogo";
 
 // Options page. API key + base URL + first-run disclaimer state.
 // Both fields persist to chrome.storage.local on save.
@@ -38,7 +39,10 @@ export function App() {
 
   return (
     <main style={styles.main}>
-      <h1>SOPHON — Settings</h1>
+      <header style={styles.header}>
+        <SophonLogo style={styles.logo} />
+        <span style={styles.headerMuted}>Settings</span>
+      </header>
       <form onSubmit={onSave} style={styles.form}>
         <label style={styles.label}>
           API key
@@ -137,4 +141,12 @@ const styles = {
   actions: { display: "flex", gap: 12, alignItems: "center" } as const,
   hr: { margin: "32px 0 16px", border: "none", borderTop: "1px solid #ddd" } as const,
   h2: { margin: "0 0 8px", fontSize: 16 } as const,
+  header: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 24,
+  } as const,
+  logo: { height: 20, width: "auto", color: "currentColor" } as const,
+  headerMuted: { color: "#888", fontSize: 14 } as const,
 };
