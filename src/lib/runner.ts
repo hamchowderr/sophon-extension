@@ -149,13 +149,17 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
         savedPercent: job.saved_percent ?? undefined,
       });
 
-      // GET /v1/jobs/{id}/output redirects (302) to a short-lived
-      // presigned URL on B2. chrome.downloads follows the redirect,
-      // but the initial request needs our Bearer auth.
+      // Resolve the 302 from /v1/jobs/{id}/output to a B2 presigned URL
+      // here in the SW (where fetch's Authorization header works
+      // normally), then hand the unauthenticated presigned URL to
+      // chrome.downloads. See sophon-client.ts for why MV3's
+      // chrome.downloads `headers` option doesn't carry auth through
+      // the redirect reliably.
+      const resolved = await client.resolvedOutputUrl(jobId);
+      console.info("[sophon] download resolved url", resolved);
       await chrome.downloads.download({
-        url: client.outputDownloadUrl(jobId),
+        url: resolved,
         filename: `sophon-${filename}`,
-        headers: [{ name: "Authorization", value: `Bearer ${apiKey}` }],
       });
 
       await opts.onProgress({

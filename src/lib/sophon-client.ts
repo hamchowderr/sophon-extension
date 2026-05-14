@@ -117,12 +117,46 @@ export class SophonClient {
 
   /**
    * URL the browser should hit to download the encoded output. The
-   * server redirects to a short-lived presigned URL — `chrome.downloads`
-   * follows the 302 automatically. Auth header has to ride on the
-   * initial request, which is why we pass it via `chrome.downloads.download`'s
-   * `headers` option in the runner.
+   * server redirects to a short-lived B2 presigned URL.
    */
   outputDownloadUrl(jobId: string): string {
     return `${this.config.baseUrl}/v1/jobs/${jobId}/output`;
+  }
+
+  /**
+   * Resolve the API output endpoint's 302 to the underlying B2 presigned
+   * URL, using Bearer auth on the initial request. Returns the final
+   * URL that has its signature in the query string and doesn't need
+   * any auth header — safe to hand to chrome.downloads.download.
+   *
+   * Why not just pass the API URL with `headers: [{Authorization}]` to
+   * chrome.downloads.download? MV3's headers option doesn't reliably
+   * persist Authorization through 302 redirects, so Chrome's download
+   * machinery ends up GET-ing the B2 URL with a stripped auth header
+   * and B2 returns an error. The downloads tray shows the misleading
+   * "Site wasn't available". This helper sidesteps it by doing the
+   * auth + redirect resolution inside the SW where fetch() works
+   * normally.
+   *
+   * The follow-up chrome.downloads.download fetches the same B2 URL a
+   * second time, which is wasteful — B2 presigned URLs are multi-use
+   * within their TTL, so this works. If B2 ever flips to single-use
+   * signatures, switch to a blob-URL handoff via offscreen document.
+   */
+  async resolvedOutputUrl(jobId: string): Promise<string> {
+    const res = await fetch(this.outputDownloadUrl(jobId), {
+      headers: { Authorization: `Bearer ${this.config.apiKey}` },
+      redirect: "follow",
+    });
+    if (!res.ok) {
+      throw new Error(
+        `resolveOutputUrl failed: ${res.status} ${await res.text().catch(() => "")}`,
+      );
+    }
+    // We only need res.url (the final URL after the API's 302). Cancel
+    // the body stream so chrome.downloads can re-fetch the same URL
+    // without us holding the connection open.
+    res.body?.cancel().catch(() => {});
+    return res.url;
   }
 }

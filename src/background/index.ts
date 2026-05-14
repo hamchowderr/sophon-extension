@@ -1,5 +1,5 @@
 import browser from "webextension-polyfill";
-import { getApiKey } from "@/lib/auth";
+import { getApiKey, getBaseUrl } from "@/lib/auth";
 import { runCompressJob } from "@/lib/runner";
 import { listRecentJobs, upsertRecentJob } from "@/lib/recent-jobs";
 import { isDisclaimerAccepted } from "@/lib/disclaimer";
@@ -7,6 +7,7 @@ import {
   getCapturedVideoForActiveTab,
   startPageVideoSnooper,
 } from "@/lib/page-video-snooper";
+import { SophonClient } from "@/lib/sophon-client";
 import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
 
 // Register the webRequest listener on every SW spin-up. Idempotent —
@@ -142,25 +143,30 @@ async function broadcastProgress(progress: JobProgress): Promise<void> {
 }
 
 async function handleRedownload(jobId: string): Promise<{ ok: boolean; error?: string }> {
-  // Same trick the runner uses on initial completion: chrome.downloads
-  // gets called with the API output URL and the Authorization header
-  // set via its `headers` option. The download API follows the 302 to
-  // B2 and writes to disk. We deliberately do NOT expose the presigned
-  // B2 URL to the popup or to chrome.storage — keeping the auth-needing
-  // path on the SW side is what makes outputs un-shareable as plain URLs.
+  // The SW resolves /v1/jobs/{id}/output's 302 with Bearer auth in
+  // scope, gets the final B2 presigned URL out of res.url, and hands
+  // that (unauthenticated) URL to chrome.downloads. We don't store
+  // the presigned URL anywhere — same anti-share-link property as
+  // before; the auth-needing API URL is all that lives in
+  // chrome.storage.local's recent_jobs entries.
   try {
     const apiKey = await getApiKey();
     if (!apiKey) return { ok: false, error: "no_api_key" };
     const jobs = await listRecentJobs();
     const job = jobs.find((j) => j.id === jobId);
-    if (!job?.outputUrl) return { ok: false, error: "no_output_url" };
+    if (!job) return { ok: false, error: "job_not_found" };
+
+    const baseUrl = await getBaseUrl();
+    const client = new SophonClient({ baseUrl, apiKey });
+    const resolved = await client.resolvedOutputUrl(jobId);
+    console.info("[sophon] redownload resolved url", resolved);
     await chrome.downloads.download({
-      url: job.outputUrl,
+      url: resolved,
       filename: `sophon-${job.filename}`,
-      headers: [{ name: "Authorization", value: `Bearer ${apiKey}` }],
     });
     return { ok: true };
   } catch (err) {
+    console.error("[sophon] redownload failed", err);
     return { ok: false, error: (err as Error).message };
   }
 }
