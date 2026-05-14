@@ -26,14 +26,22 @@ import browser from "webextension-polyfill";
 // Twitter videos over ~2min) need a different capture path + ffmpeg
 // remux; see plan.md phase 2b. Not in this commit.
 
+// Per-tab we may see both an MP4 fetch and an HLS manifest fetch.
+// When both exist, the HLS manifest wins — the captured MP4 in that
+// case is usually a CMAF/fMP4 initialization segment (header only,
+// useless on its own; the real video data lives in the .m4s segments
+// the manifest enumerates). When only an MP4 is captured, that's a
+// classic standalone-MP4 case and we use it directly.
 type CapturedVideo = {
-  url: string;
+  mp4Url?: string;
+  hlsUrl?: string;
   capturedAt: number;
 };
 
 const captures = new Map<number, CapturedVideo>();
 
-const VIDEO_EXT_RE = /\.(mp4|m4v|webm|mov)(\?|$)/i;
+const MP4_EXT_RE = /\.(mp4|m4v|webm|mov)(\?|$)/i;
+const HLS_EXT_RE = /\.m3u8(\?|$)/i;
 
 let started = false;
 
@@ -45,13 +53,17 @@ export function startPageVideoSnooper(): void {
     (details) => {
       if (details.method !== "GET") return;
       if (details.tabId < 0) return; // -1 = system request, not a tab
-      if (!VIDEO_EXT_RE.test(details.url)) return;
-      captures.set(details.tabId, { url: details.url, capturedAt: Date.now() });
-      // SW devtools console — uncomment-free diagnostic so the user can
-      // verify capture is firing. Filter the SW console by "[sophon]"
-      // to see only ours.
+      const isMp4 = MP4_EXT_RE.test(details.url);
+      const isHls = HLS_EXT_RE.test(details.url);
+      if (!isMp4 && !isHls) return;
+      const existing = captures.get(details.tabId) ?? { capturedAt: Date.now() };
+      if (isHls) existing.hlsUrl = details.url;
+      if (isMp4) existing.mp4Url = details.url;
+      existing.capturedAt = Date.now();
+      captures.set(details.tabId, existing);
       console.info(
-        "[sophon] captured page video",
+        "[sophon] captured",
+        isHls ? "hls" : "mp4",
         details.tabId,
         details.type,
         details.url,
@@ -72,13 +84,30 @@ export function startPageVideoSnooper(): void {
   });
 }
 
-export function getCapturedVideoForActiveTab(): Promise<CapturedVideo | null> {
+/**
+ * Resolved capture for the popup: HLS manifest URL when present,
+ * otherwise the MP4. The popup doesn't need to know about the union;
+ * the runner branches on whether the URL is .m3u8 or not.
+ */
+export function getCapturedVideoForActiveTab(): Promise<{
+  url: string;
+  kind: "mp4" | "hls";
+  capturedAt: number;
+} | null> {
   return browser.tabs
     .query({ active: true, currentWindow: true })
     .then((tabs) => {
       const tabId = tabs[0]?.id;
       if (tabId == null) return null;
-      return captures.get(tabId) ?? null;
+      const captured = captures.get(tabId);
+      if (!captured) return null;
+      if (captured.hlsUrl) {
+        return { url: captured.hlsUrl, kind: "hls" as const, capturedAt: captured.capturedAt };
+      }
+      if (captured.mp4Url) {
+        return { url: captured.mp4Url, kind: "mp4" as const, capturedAt: captured.capturedAt };
+      }
+      return null;
     })
     .catch(() => null);
 }

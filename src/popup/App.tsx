@@ -141,7 +141,9 @@ export function App() {
 
       {pageVideo && !busy && (
         <div className="page-video-hint">
-          <span className="muted small">Video detected on this page:</span>
+          <span className="muted small">
+            Video detected on this page ({pageVideo.kind === "hls" ? "HLS stream" : "direct MP4"}):
+          </span>
           <span className="filename" title={pageVideo.url}>
             {filenameFromUrl(pageVideo.url)}
           </span>

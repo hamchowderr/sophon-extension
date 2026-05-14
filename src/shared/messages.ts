@@ -16,6 +16,7 @@ export type ExtensionMessage =
 
 export type CapturedPageVideo = {
   url: string;
+  kind: "mp4" | "hls";
   capturedAt: number;
 };
 
