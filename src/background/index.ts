@@ -45,11 +45,15 @@ browser.runtime.onInstalled.addListener(async () => {
   });
 });
 
-browser.contextMenus.onClicked.addListener(async (info) => {
+browser.contextMenus.onClicked.addListener(async (info, tab) => {
+  // Thread the originating tab id through so progress can be routed
+  // back to its content script for an in-page overlay — context-menu
+  // jobs have no popup open to show feedback in.
+  const tabId = tab?.id;
   if (info.menuItemId === MENU_ID_LINK && info.linkUrl) {
-    void handleCompressRequest({ url: info.linkUrl });
+    void handleCompressRequest({ url: info.linkUrl, tabId });
   } else if (info.menuItemId === MENU_ID_VIDEO && info.srcUrl) {
-    void handleCompressRequest({ url: info.srcUrl });
+    void handleCompressRequest({ url: info.srcUrl, tabId });
   }
 });
 
@@ -64,7 +68,7 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
       return { ok: true };
 
     case "compress_video_element":
-      void handleCompressRequest({ url: msg.src, filename: msg.filename });
+      void handleCompressRequest({ url: msg.src, filename: msg.filename, tabId: msg.tabId });
       return { ok: true };
 
     case "list_recent_jobs":
@@ -91,7 +95,11 @@ async function handleMessage(msg: ExtensionMessage): Promise<unknown> {
   }
 }
 
-async function handleCompressRequest(req: { url: string; filename?: string }): Promise<void> {
+async function handleCompressRequest(req: {
+  url: string;
+  filename?: string;
+  tabId?: number;
+}): Promise<void> {
   // Gate every entry point (popup button + context-menu click) on the
   // first-run rights disclaimer. Popup handles its own inline accept
   // UI before sending the message in the first place; this branch only
@@ -105,7 +113,7 @@ async function handleCompressRequest(req: { url: string; filename?: string }): P
       filename: req.filename,
       errorDetail: "Open SOPHON settings and accept the terms first.",
     };
-    await broadcastProgress(progress);
+    await broadcastProgress(progress, req.tabId);
     return;
   }
 
@@ -114,7 +122,7 @@ async function handleCompressRequest(req: { url: string; filename?: string }): P
       sourceUrl: req.url,
       filename: req.filename,
       onProgress: async (progress) => {
-        await broadcastProgress(progress);
+        await broadcastProgress(progress, req.tabId);
         await persistProgress(progress);
       },
     });
@@ -127,18 +135,33 @@ async function handleCompressRequest(req: { url: string; filename?: string }): P
       filename: req.filename,
       errorDetail,
     };
-    await broadcastProgress(progress);
+    await broadcastProgress(progress, req.tabId);
     await persistProgress(progress);
   }
 }
 
-async function broadcastProgress(progress: JobProgress): Promise<void> {
-  // No-throw broadcast — `sendMessage` rejects when no receiver is
-  // listening (popup closed). That's expected.
+async function broadcastProgress(progress: JobProgress, tabId?: number): Promise<void> {
+  // Two delivery targets, both best-effort:
+  //   1. runtime.sendMessage → the toolbar popup, if it's open. Rejects
+  //      with no receiver when it's closed; that's expected.
+  //   2. tabs.sendMessage → the content script on the originating tab,
+  //      which renders an in-page progress overlay. This is what gives
+  //      right-click ("Compress with SOPHON") users the same visible
+  //      feedback the popup shows — without it a context-menu job runs
+  //      entirely silently. `tabId` is undefined for popup-initiated
+  //      jobs, since the popup already shows its own progress UI.
   try {
     await browser.runtime.sendMessage({ type: "job_progress", progress });
   } catch {
     /* no listener */
+  }
+
+  if (tabId != null) {
+    try {
+      await browser.tabs.sendMessage(tabId, { type: "job_progress", progress });
+    } catch {
+      /* no content script on this tab (chrome:// page, web store, …) */
+    }
   }
 }
 
