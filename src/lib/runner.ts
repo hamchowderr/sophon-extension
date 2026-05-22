@@ -1,6 +1,7 @@
 import { getApiKey, getBaseUrl } from "./auth";
 import { SophonClient } from "./sophon-client";
 import { fetchAndParseHlsManifest, fetchHlsPlaylistAsBlob } from "./hls";
+import type { Job } from "./types";
 import type { JobProgress, JobStage } from "@/shared/messages";
 
 // Phase-1 orchestration of a single compression run:
@@ -128,13 +129,14 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
   // Poll loop. 2s fixed cadence — generous on the API, snappy enough
   // for the UI. The SW stays alive between iterations because the
   // setTimeout/await chain keeps the parent promise pending.
+  let lastPercent = 0;
   while (true) {
     const job = await client.getJob(jobId);
     const stage = mapStatusToStage(job.status);
-    const pipelinePercent = job.progress?.pipeline_percent ?? 0;
+    lastPercent = displayPercent(stage, job.progress, lastPercent);
     await opts.onProgress({
       stage,
-      percent: pipelinePercent,
+      percent: lastPercent,
       jobId,
       filename,
       savedPercent: job.saved_percent ?? undefined,
@@ -184,6 +186,7 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
 function mapStatusToStage(s: string): JobStage {
   switch (s) {
     case "queued":
+    case "uploaded":
     case "probing":
       return "queued";
     case "encoding":
@@ -194,9 +197,44 @@ function mapStatusToStage(s: string): JobStage {
       return "finalizing";
     case "completed":
       return "completed";
-    default:
+    case "failed":
+    case "canceled":
       return "failed";
+    default:
+      // Unknown but non-terminal status while we're still polling.
+      // Treat it as "still encoding" rather than the old default of
+      // "failed", which would make the UI give up mid-job. The loop's
+      // own `job.status` checks remain the authority on real failure.
+      return "encoding";
   }
+}
+
+// The API exposes two progress numbers: `percent` (overall pipeline)
+// and `phase_percent` (progress within the current phase). A single
+// progress bar reads best off the *phase* number during the encode —
+// that's the long phase users actually watch climb — and pins to 100
+// once the encode is done and the job is only muxing / persisting the
+// output. Clamped against the previous value so the bar never jumps
+// backward when the phase counter resets at a phase boundary.
+function displayPercent(
+  stage: JobStage,
+  progress: Job["progress"],
+  previous: number,
+): number {
+  let raw: number;
+  switch (stage) {
+    case "encoding":
+      raw = progress?.phase_percent ?? progress?.percent ?? 0;
+      break;
+    case "muxing":
+    case "finalizing":
+      raw = 100;
+      break;
+    default:
+      // queued / probing — nothing granular to show yet.
+      raw = progress?.percent ?? 0;
+  }
+  return Math.min(100, Math.max(0, Math.round(raw), previous));
 }
 
 function ensureMp4Extension(name: string): string {

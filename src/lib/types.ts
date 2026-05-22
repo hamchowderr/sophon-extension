@@ -15,6 +15,7 @@ export type Job = {
   id: string;
   status:
     | "queued"
+    | "uploaded"
     | "probing"
     | "encoding"
     | "muxing"
@@ -22,12 +23,20 @@ export type Job = {
     | "completed"
     | "failed"
     | "canceled";
-  // Field name on the wire is `progress.pipeline_percent` inside a
-  // nested `progress` object; for now we only need the top-level
-  // numeric progress that comes back as `progress_pct` on listJobs and
-  // is mirrored as `pipeline_percent` on the full GET shape. Read the
-  // ones we use and let extra fields be ignored.
-  progress?: { pipeline_percent?: number; encode_percent?: number };
+  // Nested `progress` object on the GET /v1/jobs/{id} shape.
+  //   - `percent`       overall pipeline progress, 0–100
+  //   - `phase_percent` progress within the current phase (e.g. the
+  //                     encode) — the granular signal the runner shows
+  //                     while encoding
+  //   - `stage`/`phase` server-side phase labels (unused; we map our
+  //                     own labels off `status`)
+  // Extra fields (fps, eta_seconds, frames_*) are ignored.
+  progress?: {
+    stage?: string | null;
+    phase?: string | null;
+    percent?: number;
+    phase_percent?: number | null;
+  };
   saved_percent: number | null;
   output: {
     state: "pending" | "available";
