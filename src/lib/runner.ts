@@ -123,6 +123,7 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
   const { id: jobId } = await client.createJob({
     uploadId: session.id,
     profile: "sophon-auto",
+    fileName: filename,
   });
 
   // Poll loop. 2s fixed cadence — generous on the API, snappy enough

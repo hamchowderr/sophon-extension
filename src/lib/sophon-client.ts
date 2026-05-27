@@ -86,7 +86,19 @@ export class SophonClient {
     }
   }
 
-  async createJob(opts: { uploadId: string; profile?: string }): Promise<{ id: string }> {
+  async createJob(opts: {
+    uploadId: string;
+    profile?: string;
+    /**
+     * Original source filename. Forwarded into the job's `source_ref`
+     * JSONB so the SOPHON admin console (jobs.tsx `sourceName()`)
+     * can display the filename in the SOURCE column. Without this,
+     * extension-originated jobs show a blank SOURCE because the
+     * upload session's file_name doesn't propagate into source_ref
+     * server-side. Matches what the webapp upload path already sends.
+     */
+    fileName?: string;
+  }): Promise<{ id: string }> {
     const res = await fetch(`${this.config.baseUrl}/v1/jobs`, {
       method: "POST",
       headers: {
@@ -95,7 +107,11 @@ export class SophonClient {
         "Idempotency-Key": uuidv4(),
       },
       body: JSON.stringify({
-        source: { type: "upload", upload_id: opts.uploadId },
+        source: {
+          type: "upload",
+          upload_id: opts.uploadId,
+          ...(opts.fileName ? { file_name: opts.fileName } : {}),
+        },
         profile: opts.profile ?? "sophon-auto",
       }),
     });
