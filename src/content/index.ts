@@ -14,7 +14,12 @@ import type { DiscoveredVideo, ExtensionMessage, JobProgress } from "@/shared/me
 // Type-only imports from `@/shared/messages` are erased by the TS
 // compiler and don't make it into the emitted JS, so they're safe.
 
-chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
+  // Only respond to messages from our own background SW / extension
+  // pages. A message whose sender.id isn't this extension shouldn't be
+  // able to make the content script enumerate the page's videos or
+  // render our overlay.
+  if (sender.id !== chrome.runtime.id) return false;
   const m = msg as ExtensionMessage;
   if (m?.type === "discover_videos") {
     sendResponse(discoverVideos());

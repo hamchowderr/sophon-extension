@@ -10,6 +10,24 @@ import type { Job, SophonApiConfig, UploadSession } from "./types";
 // retry that happens to land twice with the same key gets the cached
 // 2xx response instead of a duplicate side effect.
 
+// Output downloads must resolve to Backblaze B2 and nowhere else. B2
+// serves presigned URLs from the bucket host (f00X.backblazeb2.com) and
+// the S3-compatible endpoint (s3.*.backblazeb2.com), so allow the apex
+// and any subdomain of backblazeb2.com over https only.
+function assertB2Host(rawUrl: string): void {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error(`output_redirect_unparseable: ${rawUrl}`);
+  }
+  const host = url.hostname.toLowerCase();
+  const isB2 = host === "backblazeb2.com" || host.endsWith(".backblazeb2.com");
+  if (url.protocol !== "https:" || !isB2) {
+    throw new Error(`output_redirect_not_allowlisted: ${url.protocol}//${host}`);
+  }
+}
+
 function uuidv4(): string {
   // crypto.randomUUID is available in extension SW + popup contexts.
   // Fall back to a Math-based shim for ancient browsers we never
@@ -173,6 +191,11 @@ export class SophonClient {
     // the body stream so chrome.downloads can re-fetch the same URL
     // without us holding the connection open.
     res.body?.cancel().catch(() => {});
+    // The output endpoint must only ever redirect to Backblaze B2. Never
+    // hand a non-allowlisted host to chrome.downloads — a compromised or
+    // misconfigured API could otherwise steer the authenticated request
+    // (and the download) to an attacker origin.
+    assertB2Host(res.url);
     return res.url;
   }
 }

@@ -12,6 +12,7 @@ export function App() {
   const [saved, setSaved] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -24,6 +25,16 @@ export function App() {
 
   async function onSave(e: React.FormEvent): Promise<void> {
     e.preventDefault();
+    setError(null);
+    // The API key rides on every request to this base URL. Refuse to
+    // save a plaintext http:// endpoint (which would leak the key on the
+    // wire) unless it's a localhost dev target.
+    if (!isAllowedBaseUrl(baseUrl)) {
+      setError(
+        "Base URL must use https:// (http:// is only allowed for localhost/127.0.0.1). Your API key is sent on every request — plaintext would leak it.",
+      );
+      return;
+    }
     await Promise.all([apiKey ? setApiKey(apiKey) : Promise.resolve(), setBaseUrl(baseUrl)]);
     setHasKey(true);
     setApiKeyInput("");
@@ -73,6 +84,7 @@ export function App() {
           />
           <span style={styles.muted}>Defaults to https://api.liqhtworks.xyz. Change only for staging or local dev.</span>
         </label>
+        {error && <span style={{ color: "#a00", fontSize: 13 }}>{error}</span>}
         <div style={styles.actions}>
           <button type="submit">Save</button>
           {hasKey && (
@@ -119,6 +131,22 @@ export function App() {
       </div>
     </main>
   );
+}
+
+function isAllowedBaseUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol === "https:") return true;
+  // http:// only for localhost dev.
+  if (url.protocol === "http:") {
+    const h = url.hostname.toLowerCase();
+    return h === "localhost" || h === "127.0.0.1" || h === "::1";
+  }
+  return false;
 }
 
 const styles = {

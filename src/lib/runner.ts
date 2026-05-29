@@ -1,6 +1,8 @@
 import { getApiKey, getBaseUrl } from "./auth";
 import { SophonClient } from "./sophon-client";
 import { fetchAndParseHlsManifest, fetchHlsPlaylistAsBlob } from "./hls";
+import { sanitizeDownloadName } from "./filename";
+import { assertFetchableUrl } from "./url-guard";
 import type { Job } from "./types";
 import type { JobProgress, JobStage } from "@/shared/messages";
 
@@ -37,6 +39,11 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
   // would make the download fail silently because Chrome routes .m3u8
   // downloads to its playlist handler, not the disk.
   const filename = ensureMp4Extension(sourceFilename);
+
+  // Refuse to fetch internal / loopback / metadata targets even though
+  // this is a user-initiated fetch (the user could have been steered to
+  // an internal URL). HLS segment URLs are guarded inside hls.ts.
+  assertFetchableUrl(opts.sourceUrl);
 
   await opts.onProgress({ stage: "fetching", percent: 0, filename });
 
@@ -158,11 +165,12 @@ export async function runCompressJob(opts: RunCompressOptions): Promise<void> {
       // chrome.downloads. See sophon-client.ts for why MV3's
       // chrome.downloads `headers` option doesn't carry auth through
       // the redirect reliably.
+      // resolved is a B2 presigned URL (a bearer credential in the query
+      // string) and its host is validated by assertB2Host — don't log it.
       const resolved = await client.resolvedOutputUrl(jobId);
-      console.info("[sophon] download resolved url", resolved);
       await chrome.downloads.download({
         url: resolved,
-        filename: `sophon-${filename}`,
+        filename: sanitizeDownloadName(`sophon-${filename}`),
       });
 
       await opts.onProgress({

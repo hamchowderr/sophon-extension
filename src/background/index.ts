@@ -1,4 +1,4 @@
-import browser from "webextension-polyfill";
+import browser, { type Runtime } from "webextension-polyfill";
 import { getApiKey, getBaseUrl } from "@/lib/auth";
 import { runCompressJob } from "@/lib/runner";
 import { listRecentJobs, upsertRecentJob } from "@/lib/recent-jobs";
@@ -8,6 +8,7 @@ import {
   startPageVideoSnooper,
 } from "@/lib/page-video-snooper";
 import { SophonClient } from "@/lib/sophon-client";
+import { sanitizeDownloadName } from "@/lib/filename";
 import type { ExtensionMessage, JobProgress, RecentJob } from "@/shared/messages";
 
 // Register the webRequest listener on every SW spin-up. Idempotent —
@@ -57,7 +58,14 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-browser.runtime.onMessage.addListener((msg: unknown) => {
+browser.runtime.onMessage.addListener((msg: unknown, sender: Runtime.MessageSender) => {
+  // Only act on messages that originate from this extension's own
+  // contexts (popup, options, our content scripts). Without
+  // externally_connectable set, web pages and other extensions already
+  // can't reach this listener — this is defense-in-depth so the
+  // billing-key-spending compress path can never be driven by a
+  // message we didn't author.
+  if (sender.id !== browser.runtime.id) return undefined;
   return handleMessage(msg as ExtensionMessage);
 });
 
@@ -181,11 +189,13 @@ async function handleRedownload(jobId: string): Promise<{ ok: boolean; error?: s
 
     const baseUrl = await getBaseUrl();
     const client = new SophonClient({ baseUrl, apiKey });
+    // resolved is a B2 presigned URL — a bearer credential in the query
+    // string. Never log it. (assertB2Host inside resolvedOutputUrl has
+    // already validated the host.)
     const resolved = await client.resolvedOutputUrl(jobId);
-    console.info("[sophon] redownload resolved url", resolved);
     await chrome.downloads.download({
       url: resolved,
-      filename: `sophon-${job.filename}`,
+      filename: sanitizeDownloadName(`sophon-${job.filename}`),
     });
     return { ok: true };
   } catch (err) {

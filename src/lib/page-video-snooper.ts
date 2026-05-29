@@ -45,14 +45,52 @@ const HLS_EXT_RE = /\.m3u8(\?|$)/i;
 
 let started = false;
 
+// The tab currently focused in the active window. We only record media
+// URLs for this tab — capturing every media request across every open
+// tab is broader than the feature needs (the popup only ever reads the
+// active tab's capture) and amounts to passive browsing-activity
+// collection. Tracking the active tab here keeps the snooper scoped to
+// what the user is actually looking at. Initialized on SW spin-up and
+// kept current via tabs.onActivated + windows.onFocusChanged.
+let activeTabId: number | null = null;
+
+function trackActiveTab(): void {
+  browser.tabs
+    .query({ active: true, currentWindow: true })
+    .then((tabs) => {
+      const id = tabs[0]?.id;
+      if (id != null) activeTabId = id;
+    })
+    .catch(() => {});
+  browser.tabs.onActivated.addListener((info) => {
+    activeTabId = info.tabId;
+  });
+  // Re-resolve when the focused window changes so a media request that
+  // lands right after a window switch is still attributed correctly.
+  browser.windows.onFocusChanged.addListener(() => {
+    browser.tabs
+      .query({ active: true, currentWindow: true })
+      .then((tabs) => {
+        const id = tabs[0]?.id;
+        if (id != null) activeTabId = id;
+      })
+      .catch(() => {});
+  });
+}
+
 export function startPageVideoSnooper(): void {
   if (started) return;
   started = true;
+
+  trackActiveTab();
 
   browser.webRequest.onBeforeRequest.addListener(
     (details) => {
       if (details.method !== "GET") return;
       if (details.tabId < 0) return; // -1 = system request, not a tab
+      // Scope: only the tab the user is currently focused on. Drops
+      // captures from background tabs entirely.
+      if (activeTabId === null || details.tabId !== activeTabId) return;
       const isMp4 = MP4_EXT_RE.test(details.url);
       const isHls = HLS_EXT_RE.test(details.url);
       if (!isMp4 && !isHls) return;
@@ -61,13 +99,8 @@ export function startPageVideoSnooper(): void {
       if (isMp4) existing.mp4Url = details.url;
       existing.capturedAt = Date.now();
       captures.set(details.tabId, existing);
-      console.info(
-        "[sophon] captured",
-        isHls ? "hls" : "mp4",
-        details.tabId,
-        details.type,
-        details.url,
-      );
+      // Deliberately no per-URL logging — the captured URL is the user's
+      // browsing activity and must not leak into the console.
     },
     { urls: ["<all_urls>"], types: ["media", "xmlhttprequest"] },
   );

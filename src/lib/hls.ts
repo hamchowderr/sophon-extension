@@ -20,6 +20,8 @@
 //     EXT-X-ENDLIST). The fetch loop would race against new segments
 //     being added; out of scope for v1.
 
+import { assertFetchableUrl } from "./url-guard";
+
 export type HlsPlaylist = {
   initUrl?: string;
   segmentUrls: string[];
@@ -29,6 +31,9 @@ export type HlsPlaylist = {
 export async function fetchAndParseHlsManifest(
   manifestUrl: string,
 ): Promise<HlsPlaylist> {
+  // Same SSRF guard as the direct-MP4 path — the manifest URL and every
+  // URL it resolves (variants, init, segments) is user-influenced.
+  assertFetchableUrl(manifestUrl);
   const res = await fetch(manifestUrl);
   if (!res.ok) throw new Error(`hls_manifest_fetch_failed_${res.status}`);
   const text = await res.text();
@@ -114,6 +119,7 @@ export async function fetchHlsPlaylistAsBlob(
   const total = playlist.segmentUrls.length;
 
   if (playlist.initUrl) {
+    assertFetchableUrl(playlist.initUrl);
     const res = await fetch(playlist.initUrl);
     if (!res.ok) throw new Error(`hls_init_fetch_failed_${res.status}`);
     parts.push(await res.arrayBuffer());
@@ -121,6 +127,7 @@ export async function fetchHlsPlaylistAsBlob(
 
   for (let i = 0; i < playlist.segmentUrls.length; i++) {
     const segUrl = playlist.segmentUrls[i]!;
+    assertFetchableUrl(segUrl);
     const res = await fetch(segUrl);
     if (!res.ok) {
       throw new Error(`hls_segment_fetch_failed_${res.status}: ${segUrl}`);
